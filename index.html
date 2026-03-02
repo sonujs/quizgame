@@ -1,0 +1,720 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>THE GAUNTLET // series_03_pro</title>
+    <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-database-compat.js"></script>
+    
+    <style>
+        :root { --accent: #00f2ff; --bg: #050505; --panel: rgba(15, 15, 15, 0.98); }
+        body { background: var(--bg); color: white; font-family: 'Courier New', monospace; margin: 0; display: flex; align-items: center; justify-content: center; height: 100vh; overflow: hidden; }
+        
+        #game-box { width: 90%; max-width: 480px; border: 2px solid var(--accent); padding: 30px; background: var(--panel); box-shadow: 0 0 25px rgba(0, 242, 255, 0.2); position: relative; transition: all 0.4s ease; }
+        
+        /* PRESSURE ANIMATIONS */
+        @keyframes shake { 0%, 100% { transform: translate(0,0); } 25% { transform: translate(-2px, 1px); } 75% { transform: translate(2px, -1px); } }
+        .panic-shake { animation: shake 0.1s infinite; }
+        .critical-pulse { box-shadow: 0 0 50px #ff0000 !important; border-color: #ff0000 !important; }
+
+        .hidden { display: none; }
+        h1 { color: var(--accent); text-align: center; letter-spacing: 8px; margin: 0 0 20px 0; text-transform: uppercase; }
+        input { width: 100%; padding: 14px; margin: 10px 0; background: #111; border: 1px solid #333; color: white; box-sizing: border-box; font-family: inherit; }
+        input:focus { border-color: var(--accent); outline: none; }
+        .btn { width: 100%; padding: 16px; background: transparent; border: 1px solid var(--accent); color: var(--accent); cursor: pointer; font-weight: bold; text-transform: uppercase; transition: 0.3s; margin-top: 10px; font-family: inherit; }
+        .btn:hover { background: var(--accent); color: black; }
+        
+        #timer-container { width: 100%; height: 10px; background: #222; margin: 20px 0; border-radius: 5px; overflow: hidden; }
+        #timer-bar { height: 100%; width: 100%; background: var(--accent); transition: width 0.1s linear; }
+        
+        .stats { display: flex; justify-content: space-between; color: var(--accent); font-weight: bold; font-size: 0.85rem; }
+        #question-text { font-size: 1.2rem; min-height: 90px; text-align: center; display: flex; align-items: center; justify-content: center; line-height: 1.4; }
+        .opt { background: rgba(30, 30, 30, 0.8); border: 1px solid #333; padding: 14px; margin-bottom: 10px; cursor: pointer; text-align: left; width: 100%; color: white; font-family: inherit; font-size: 1rem; }
+        .opt:hover { border-color: var(--accent); background: rgba(255, 255, 255, 0.05); }
+        footer { position: absolute; bottom: 10px; width: 100%; text-align: center; left: 0; font-size: 0.7rem; opacity: 0.4; letter-spacing: 1px; }
+    </style>
+</head>
+<body>
+
+<div id="game-box">
+    <h1 id="ui-title">GAUNTLET</h1>
+    
+    <div id="screen-reg">
+        <p style="text-align: center; color: #666; font-size: 0.8rem; margin-bottom: 20px;">SYSTEM ACCESS: REQUIRED</p>
+        <input type="text" id="stuName" placeholder="STUDENT NAME">
+        <input type="text" id="stuCode" placeholder="BATCH / STUDENT CODE">
+        <input type="tel" id="stuPhone" placeholder="CONTACT NUMBER">
+        <button class="btn" onclick="initGame()">ENTER SYSTEM</button>
+    </div>
+
+    <div id="screen-quiz" class="hidden">
+        <div class="stats">
+            <span>LVL: <span id="ui-lvl">1</span></span>
+            <span>PTS: <span id="ui-score">0</span></span>
+        </div>
+        <div id="timer-container"><div id="timer-bar"></div></div>
+        <div id="question-text">---</div>
+        <div id="options-box"></div>
+    </div>
+
+    <div id="screen-res" class="hidden">
+        <h2 id="res-status" style="text-align:center;">TERMINATED</h2>
+        <p style="text-align:center; font-size: 1.4rem;">TOTAL SCORE: <span id="res-score" style="color:var(--accent)">0</span></p>
+        <button class="btn" onclick="location.reload()">RE-INITIALIZE</button>
+    </div>
+
+    <footer>&copy; 2026 SONU J S // game03_pro</footer>
+</div>
+
+<script>
+    // 1. FIREBASE CONFIG (Add yours here to save scores)
+    const firebaseConfig = {
+        apiKey: "YOUR_KEY", authDomain: "...", databaseURL: "...", 
+        projectId: "...", storageBucket: "...", messagingSenderId: "...", appId: "..."
+    };
+    
+    let dbActive = false;
+    let db;
+    try {
+        if(firebaseConfig.apiKey !== "YOUR_KEY") {
+            firebase.initializeApp(firebaseConfig);
+            db = firebase.database();
+            dbActive = true;
+        }
+    } catch(e) { console.log("Firebase not connected. Running in Local Mode."); }
+
+    // 2. THEMES (Color shifts every 2 levels)
+    const themes = { 1: "#00f2ff", 3: "#39ff14", 5: "#ffff00", 7: "#ff8c00", 9: "#ff0000" };
+
+    // 3. YOUR QUESTIONS
+    const masterDatabase = {
+        1: [
+  { "q": "What is 5 + 7?", "options": ["10", "11", "12", "13"], "ans": 2 },
+  { "q": "Which planet is known as the Red Planet?", "options": ["Earth", "Mars", "Venus", "Jupiter"], "ans": 1 },
+  { "q": "What is the chemical symbol for Water?", "options": ["H2O", "CO2", "O2", "NaCl"], "ans": 0 },
+  { "q": "How many sides does a triangle have?", "options": ["4", "5", "2", "3"], "ans": 3 },
+  { "q": "Which gas do humans breathe in to survive?", "options": ["Nitrogen", "Oxygen", "Carbon Dioxide", "Hydrogen"], "ans": 1 },
+  { "q": "What is the capital of India?", "options": ["Mumbai", "Chennai", "New Delhi", "Kolkata"], "ans": 2 },
+  { "q": "What is 10 multiplied by 0?", "options": ["10", "1", "0", "100"], "ans": 2 },
+  { "q": "Which is the largest mammal?", "options": ["Elephant", "Blue Whale", "Giraffe", "Shark"], "ans": 1 },
+  { "q": "How many colors are in a rainbow?", "options": ["5", "6", "7", "8"], "ans": 2 },
+  { "q": "What is the boiling point of water in Celsius?", "options": ["50°C", "90°C", "100°C", "120°C"], "ans": 2 },
+  { "q": "Which shape is round?", "options": ["Square", "Circle", "Rectangle", "Triangle"], "ans": 1 },
+  { "q": "What is 20 - 8?", "options": ["12", "14", "10", "11"], "ans": 0 },
+  { "q": "Which animal is known as the 'Ship of the Desert'?", "options": ["Horse", "Camel", "Donkey", "Lion"], "ans": 1 },
+  { "q": "What is the center of an atom called?", "options": ["Electron", "Proton", "Nucleus", "Neutron"], "ans": 2 },
+  { "q": "How many days are in a leap year?", "options": ["364", "365", "366", "367"], "ans": 2 },
+  { "q": "Which is the tallest animal on Earth?", "options": ["Elephant", "Giraffe", "Ostrich", "Dinosaur"], "ans": 1 },
+  { "q": "What is the result of 2 + 2?", "options": ["3", "4", "5", "6"], "ans": 1 },
+  { "q": "What is the color of an emerald?", "options": ["Red", "Blue", "Green", "Yellow"], "ans": 2 },
+  { "q": "Which fruit is said to keep the doctor away?", "options": ["Banana", "Apple", "Orange", "Grapes"], "ans": 1 },
+  { "q": "What is the name of the star closest to Earth?", "options": ["Sirius", "Proxima Centauri", "Sun", "Polaris"], "ans": 2 },
+  { "q": "How many legs does a spider have?", "options": ["6", "8", "10", "4"], "ans": 1 },
+  { "q": "What is 100 / 2?", "options": ["25", "40", "50", "60"], "ans": 2 },
+  { "q": "Which sense organ is used for hearing?", "options": ["Eyes", "Nose", "Tongue", "Ears"], "ans": 3 },
+  { "q": "What is the frozen form of water?", "options": ["Steam", "Ice", "Vapor", "Cloud"], "ans": 1 },
+  { "q": "Which is the smallest prime number?", "options": ["0", "1", "2", "3"], "ans": 2 },
+  { "q": "Which gas is used by plants for photosynthesis?", "options": ["Oxygen", "Carbon Dioxide", "Nitrogen", "Helium"], "ans": 1 },
+  { "q": "Who was the first man to step on the Moon?", "options": ["Yuri Gagarin", "Elon Musk", "Neil Armstrong", "Buzz Aldrin"], "ans": 2 },
+  { "q": "What is 15 + 15?", "options": ["20", "25", "30", "35"], "ans": 2 },
+  { "q": "Which part of the plant is underground?", "options": ["Stem", "Leaf", "Flower", "Root"], "ans": 3 },
+  { "q": "What is the opposite of 'Hot'?", "options": ["Warm", "Cold", "Dry", "Wet"], "ans": 1 },
+  { "q": "How many hours are in a day?", "options": ["12", "24", "48", "36"], "ans": 1 },
+  { "q": "Which is the largest ocean?", "options": ["Atlantic", "Indian", "Arctic", "Pacific"], "ans": 3 },
+  { "q": "What is the symbol for Iron?", "options": ["Ir", "In", "Fe", "Au"], "ans": 2 },
+  { "q": "What is 9 x 3?", "options": ["24", "27", "30", "21"], "ans": 1 },
+  { "q": "Which planet is closest to the Sun?", "options": ["Venus", "Mars", "Mercury", "Earth"], "ans": 2 },
+  { "q": "What is the capital of France?", "options": ["London", "Berlin", "Paris", "Rome"], "ans": 2 },
+  { "q": "How many continents are there?", "options": ["5", "6", "7", "8"], "ans": 2 },
+  { "q": "What do bees make?", "options": ["Milk", "Honey", "Juice", "Water"], "ans": 1 },
+  { "q": "Which instrument is used to see stars?", "options": ["Microscope", "Periscope", "Telescope", "Stethoscope"], "ans": 2 },
+  { "q": "What is 50 - 25?", "options": ["15", "20", "25", "30"], "ans": 2 },
+  { "q": "Who wrote 'Romeo and Juliet'?", "options": ["Mark Twain", "Charles Dickens", "William Shakespeare", "Leo Tolstoy"], "ans": 2 },
+  { "q": "What is the primary source of energy for Earth?", "options": ["Moon", "Wind", "Sun", "Coal"], "ans": 2 },
+  { "q": "Which bird can mimic human speech?", "options": ["Eagle", "Parrot", "Sparrow", "Owl"], "ans": 1 },
+  { "q": "What is the square root of 9?", "options": ["2", "3", "4", "5"], "ans": 1 },
+  { "q": "Which direction does the sun rise?", "options": ["North", "South", "East", "West"], "ans": 2 },
+  { "q": "What is the name of our galaxy?", "options": ["Andromeda", "Milky Way", "Sombrero", "Alpha Centauri"], "ans": 1 },
+  { "q": "How many years are in a decade?", "options": ["5", "10", "50", "100"], "ans": 1 },
+  { "q": "Which vitamin do we get from sunlight?", "options": ["Vit A", "Vit B", "Vit C", "Vit D"], "ans": 3 },
+  { "q": "What is the chemical symbol for Gold?", "options": ["Ag", "Gd", "Au", "Pt"], "ans": 2 },
+  { "q": "Which city is known as the cashew capital?", "options": ["Kochi", "New Delhi", "Mumbai", "Kollam"], "ans": 3 }
+        ],
+        2: [
+  { "q": "What is 12 x 12?", "options": ["124", "144", "164", "134"], "ans": 1 },
+  { "q": "Which element has the atomic number 1?", "options": ["Helium", "Oxygen", "Hydrogen", "Carbon"], "ans": 2 },
+  { "q": "Who discovered Gravity?", "options": ["Einstein", "Newton", "Tesla", "Galileo"], "ans": 1 },
+  { "q": "What is the value of Pi (to 2 decimal places)?", "options": ["3.12", "3.14", "3.16", "3.18"], "ans": 1 },
+  { "q": "Which is the hardest natural substance on Earth?", "options": ["Gold", "Iron", "Diamond", "Quartz"], "ans": 2 },
+  { "q": "What is the largest country by area?", "options": ["China", "USA", "Canada", "Russia"], "ans": 3 },
+  { "q": "In Math, what is an angle of 90 degrees called?", "options": ["Acute", "Obtuse", "Right", "Reflex"], "ans": 2 },
+  { "q": "Which gas is most abundant in Earth's atmosphere?", "options": ["Oxygen", "Carbon Dioxide", "Hydrogen", "Nitrogen"], "ans": 3 },
+  { "q": "Who is known as the 'Father of Computers'?", "options": ["Bill Gates", "Charles Babbage", "Steve Jobs", "Alan Turing"], "ans": 1 },
+  { "q": "What is the pH of pure water?", "options": ["5", "6", "7", "8"], "ans": 2 },
+  { "q": "Which planet has the most visible rings?", "options": ["Jupiter", "Saturn", "Neptune", "Uranus"], "ans": 1 },
+  { "q": "What is 150 / 5?", "options": ["25", "30", "35", "40"], "ans": 1 },
+  { "q": "Which is the smallest continent?", "options": ["Europe", "Antarctica", "Australia", "South America"], "ans": 2 },
+  { "q": "What is the chemical symbol for Sodium?", "options": ["S", "So", "Na", "Sd"], "ans": 2 },
+  { "q": "How many millimeters are in a centimeter?", "options": ["10", "100", "5", "1000"], "ans": 0 },
+  { "q": "What part of the cell contains genetic material?", "options": ["Cytoplasm", "Cell Wall", "Nucleus", "Ribosome"], "ans": 2 },
+  { "q": "Who painted the Mona Lisa?", "options": ["Van Gogh", "Picasso", "Da Vinci", "Michelangelo"], "ans": 2 },
+  { "q": "What is the square of 15?", "options": ["215", "225", "235", "245"], "ans": 1 },
+  { "q": "Which organ pumps blood in the human body?", "options": ["Lungs", "Brain", "Liver", "Heart"], "ans": 3 },
+  { "q": "What is the lightest element?", "options": ["Helium", "Hydrogen", "Lithium", "Oxygen"], "ans": 1 },
+  { "q": "Which ocean is located between the Americas and Europe/Africa?", "options": ["Indian", "Pacific", "Atlantic", "Arctic"], "ans": 2 },
+  { "q": "What is 75 + 45?", "options": ["110", "120", "130", "115"], "ans": 1 },
+  { "q": "Which state of matter has a definite shape and volume?", "options": ["Liquid", "Gas", "Solid", "Plasma"], "ans": 2 },
+  { "q": "What is the capital of Japan?", "options": ["Seoul", "Beijing", "Bangkok", "Tokyo"], "ans": 3 },
+  { "q": "Which metal is liquid at room temperature?", "options": ["Iron", "Mercury", "Copper", "Aluminum"], "ans": 1 },
+  { "q": "What is the perimeter of a square with side 5cm?", "options": ["10cm", "20cm", "25cm", "15cm"], "ans": 1 },
+  { "q": "Who invented the light bulb?", "options": ["Alexander Graham Bell", "Thomas Edison", "Nikola Tesla", "Benjamin Franklin"], "ans": 1 },
+  { "q": "Which is the largest desert in the world?", "options": ["Gobi", "Thar", "Sahara", "Antarctica"], "ans": 3 },
+  { "q": "What is the formula for Force?", "options": ["F=ma", "F=mv", "F=md", "F=ms"], "ans": 0 },
+  { "q": "How many bones are in the adult human body?", "options": ["201", "206", "210", "215"], "ans": 1 },
+  { "q": "What is 1/2 of 1/2?", "options": ["1", "1/2", "1/4", "1/8"], "ans": 2 },
+  { "q": "Which layer of the Earth is the hottest?", "options": ["Crust", "Mantle", "Outer Core", "Inner Core"], "ans": 3 },
+  { "q": "Who wrote the play 'Hamlet'?", "options": ["Homer", "Shakespeare", "Dante", "Virgil"], "ans": 1 },
+  { "q": "What is the chemical symbol for Silver?", "options": ["Si", "Ag", "Au", "Sl"], "ans": 1 },
+  { "q": "What is the largest organ of the human body?", "options": ["Liver", "Heart", "Skin", "Lungs"], "ans": 2 },
+  { "q": "How many primary colors are there (light)?", "options": ["2", "3", "4", "5"], "ans": 1 },
+  { "q": "What is 8 x 7?", "options": ["54", "56", "58", "60"], "ans": 1 },
+  { "q": "Which planet is known as the Morning Star?", "options": ["Mars", "Jupiter", "Venus", "Saturn"], "ans": 2 },
+  { "q": "What is the process of water turning into vapor called?", "options": ["Condensation", "Freezing", "Evaporation", "Melting"], "ans": 2 },
+  { "q": "How many zeros are in one million?", "options": ["5", "6", "7", "8"], "ans": 1 },
+  { "q": "Who was the first President of the USA?", "options": ["Lincoln", "Jefferson", "Washington", "Adams"], "ans": 2 },
+  { "q": "What is the square root of 64?", "options": ["6", "7", "8", "9"], "ans": 2 },
+  { "q": "What is the name of the long part of a nerve cell?", "options": ["Dendrite", "Axon", "Synapse", "Nucleus"], "ans": 1 },
+  { "q": "Which country is also a continent?", "options": ["Brazil", "India", "Australia", "Canada"], "ans": 2 },
+  { "q": "What is the unit of electric resistance?", "options": ["Volt", "Watt", "Ohm", "Ampere"], "ans": 2 },
+  { "q": "How many degrees are in a circle?", "options": ["180", "270", "360", "400"], "ans": 2 },
+  { "q": "What is the main component of natural gas?", "options": ["Ethane", "Methane", "Propane", "Butane"], "ans": 1 },
+  { "q": "Which currency is used in the UK?", "options": ["Euro", "Dollar", "Pound", "Yen"], "ans": 2 },
+  { "q": "What is $5^2$?", "options": ["10", "20", "25", "30"], "ans": 2 },
+  { "q": "Which gas is used in light bulbs to prevent oxidation?", "options": ["Oxygen", "Argon", "Hydrogen", "Chlorine"], "ans": 1 }
+],
+  3: [
+  { "q": "Which gas is used to extinguish fires?", "options": ["Oxygen", "Nitrogen", "Carbon Dioxide", "Hydrogen"], "ans": 2 },
+  { "q": "What is the square root of 144?", "options": ["10", "11", "12", "13"], "ans": 2 },
+  { "q": "Which organ in the human body filters blood?", "options": ["Heart", "Lungs", "Kidneys", "Stomach"], "ans": 2 },
+  { "q": "What is the closest planet to Earth?", "options": ["Venus", "Mars", "Mercury", "Jupiter"], "ans": 0 },
+  { "q": "Which metal is the best conductor of electricity?", "options": ["Gold", "Silver", "Copper", "Iron"], "ans": 1 },
+  { "q": "What is the value of 2 to the power of 5?", "options": ["10", "16", "32", "64"], "ans": 2 },
+  { "q": "What is the capital of Italy?", "options": ["Venice", "Milan", "Rome", "Naples"], "ans": 2 },
+  { "q": "Which acid is found in lemons?", "options": ["Acetic acid", "Citric acid", "Lactic acid", "Hydrochloric acid"], "ans": 1 },
+  { "q": "Who wrote 'The Origin of Species'?", "options": ["Newton", "Darwin", "Mendel", "Einstein"], "ans": 1 },
+  { "q": "What is the boiling point of water in Fahrenheit?", "options": ["100°F", "180°F", "212°F", "250°F"], "ans": 2 },
+  { "q": "Which part of the eye is sensitive to light?", "options": ["Cornea", "Iris", "Lens", "Retina"], "ans": 3 },
+  { "q": "What is the chemical formula for Methane?", "options": ["CH4", "C2H6", "CO2", "H2O"], "ans": 0 },
+  { "q": "Which is the longest river in the world?", "options": ["Amazon", "Nile", "Mississippi", "Yangtze"], "ans": 1 },
+  { "q": "How many bits are in a byte?", "options": ["4", "8", "16", "32"], "ans": 1 },
+  { "q": "What is 10% of 500?", "options": ["5", "50", "100", "500"], "ans": 1 },
+  { "q": "Which element is needed for strong bones?", "options": ["Iron", "Calcium", "Sodium", "Potassium"], "ans": 1 },
+  { "q": "Who invented the telephone?", "options": ["Edison", "Tesla", "Graham Bell", "Marconi"], "ans": 2 },
+  { "q": "What is the largest internal organ in humans?", "options": ["Brain", "Heart", "Liver", "Lungs"], "ans": 2 },
+  { "q": "Which continent is known as the 'Dark Continent'?", "options": ["Asia", "Africa", "South America", "Antarctica"], "ans": 1 },
+  { "q": "What is the sum of angles in a triangle?", "options": ["90°", "180°", "270°", "360°"], "ans": 1 },
+  { "q": "What is the main gas in the Sun?", "options": ["Oxygen", "Helium", "Hydrogen", "Nitrogen"], "ans": 2 },
+  { "q": "Which planet is the largest in our solar system?", "options": ["Saturn", "Jupiter", "Neptune", "Uranus"], "ans": 1 },
+  { "q": "What is the chemical symbol for Potassium?", "options": ["P", "Po", "K", "Pt"], "ans": 2 },
+  { "q": "How many lungs does a human have?", "options": ["1", "2", "3", "4"], "ans": 1 },
+  { "q": "Which country is the Taj Mahal located in?", "options": ["India", "Pakistan", "China", "Iran"], "ans": 0 },
+  { "q": "What is 1000 divided by 8?", "options": ["120", "125", "130", "140"], "ans": 1 },
+  { "q": "What is the chemical name for common salt?", "options": ["Sodium Chloride", "Sodium Bicarbonate", "Potassium Chloride", "Calcium Carbonate"], "ans": 0 },
+  { "q": "Which force keeps us on the ground?", "options": ["Friction", "Magnetism", "Gravity", "Elasticity"], "ans": 2 },
+  { "q": "What is the capital of Germany?", "options": ["Munich", "Frankfurt", "Hamburg", "Berlin"], "ans": 3 },
+  { "q": "How many teeth does an adult human usually have?", "options": ["28", "30", "32", "34"], "ans": 2 },
+  { "q": "Which bird is the symbol of peace?", "options": ["Eagle", "Dove", "Peacock", "Swan"], "ans": 1 },
+  { "q": "What is the result of 7 squared?", "options": ["14", "42", "49", "56"], "ans": 2 },
+  { "q": "Which planet is famous for its 'Great Red Spot'?", "options": ["Mars", "Jupiter", "Venus", "Saturn"], "ans": 1 },
+  { "q": "What is the smallest bone in the human body?", "options": ["Femur", "Stapes", "Tibia", "Radius"], "ans": 1 },
+  { "q": "What is the capital of Russia?", "options": ["St. Petersburg", "Kiev", "Moscow", "Warsaw"], "ans": 2 },
+  { "q": "Which gas do plants release during photosynthesis?", "options": ["Carbon Dioxide", "Nitrogen", "Oxygen", "Hydrogen"], "ans": 2 },
+  { "q": "How many players are on a soccer team?", "options": ["9", "10", "11", "12"], "ans": 2 },
+  { "q": "What is the formula for the area of a circle?", "options": ["2πr", "πr²", "bh", "lw"], "ans": 1 },
+  { "q": "Which instrument measures temperature?", "options": ["Barometer", "Hygrometer", "Thermometer", "Anemometer"], "ans": 2 },
+  { "q": "What is the chemical symbol for Copper?", "options": ["Co", "Cp", "Cu", "Cr"], "ans": 2 },
+  { "q": "Which is the most widely spoken language in the world?", "options": ["English", "Spanish", "Mandarin Chinese", "Hindi"], "ans": 2 },
+  { "q": "What is the identity of 0 in addition?", "options": ["Additive Identity", "Multiplicative Identity", "Negative Identity", "Prime Identity"], "ans": 0 },
+  { "q": "Who was the first woman to win a Nobel Prize?", "options": ["Mother Teresa", "Marie Curie", "Jane Adams", "Rosalind Franklin"], "ans": 1 },
+  { "q": "What is the study of plants called?", "options": ["Zoology", "Botany", "Geology", "Astronomy"], "ans": 1 },
+  { "q": "Which layer of the atmosphere contains the ozone layer?", "options": ["Troposphere", "Stratosphere", "Mesosphere", "Exosphere"], "ans": 1 },
+  { "q": "What is 25 x 4?", "options": ["75", "100", "125", "150"], "ans": 1 },
+  { "q": "Which element is used in pencils?", "options": ["Lead", "Carbon (Graphite)", "Coal", "Iron"], "ans": 1 },
+  { "q": "What is the capital of Spain?", "options": ["Barcelona", "Madrid", "Seville", "Valencia"], "ans": 1 },
+  { "q": "Which ocean is the smallest?", "options": ["Indian", "Atlantic", "Arctic", "Pacific"], "ans": 2 },
+  { "q": "How many colors are in the flag of India?", "options": ["2", "3", "4", "5"], "ans": 1 }
+],
+4: [
+  { "q": "What is the value of the speed of light in a vacuum?", "options": ["299,792 km/s", "150,000 km/s", "300,000 m/s", "1,000,000 km/s"], "ans": 0 },
+  { "q": "What is the chemical formula for Sulfuric Acid?", "options": ["HCl", "H2SO4", "HNO3", "H2CO3"], "ans": 1 },
+  { "q": "Which law states that for every action, there is an equal and opposite reaction?", "options": ["Newton's 1st Law", "Newton's 2nd Law", "Newton's 3rd Law", "Kepler's Law"], "ans": 2 },
+  { "q": "What is the power of a lens measured in?", "options": ["Watts", "Joules", "Diopters", "Ohms"], "ans": 2 },
+  { "q": "Which blood group is known as the Universal Donor?", "options": ["A+", "B+", "AB+", "O-"], "ans": 3 },
+  { "q": "What is the value of the acceleration due to gravity on Earth?", "options": ["8.9 m/s²", "9.8 m/s²", "10.2 m/s²", "11.5 m/s²"], "ans": 1 },
+  { "q": "Who discovered Penicillin?", "options": ["Louis Pasteur", "Alexander Fleming", "Gregor Mendel", "James Watson"], "ans": 1 },
+  { "q": "What is the most abundant metal in the Earth's crust?", "options": ["Iron", "Aluminum", "Copper", "Zinc"], "ans": 1 },
+  { "q": "What is the square root of 625?", "options": ["15", "25", "35", "45"], "ans": 1 },
+  { "q": "Which planet is known as Earth's Twin?", "options": ["Mars", "Venus", "Mercury", "Neptune"], "ans": 1 },
+  { "q": "What is the unit of Frequency?", "options": ["Newton", "Hertz", "Pascal", "Joule"], "ans": 1 },
+  { "q": "What is the chemical symbol for Mercury?", "options": ["Me", "Mg", "Hg", "Hy"], "ans": 2 },
+  { "q": "Who proposed the Theory of Relativity?", "options": ["Stephen Hawking", "Isaac Newton", "Albert Einstein", "Niels Bohr"], "ans": 2 },
+  { "q": "Which bone is the longest in the human body?", "options": ["Humerus", "Tibia", "Femur", "Fibula"], "ans": 2 },
+  { "q": "What is the pH of a neutral solution?", "options": ["0", "7", "14", "1"], "ans": 1 },
+  { "q": "How many edges does a cube have?", "options": ["6", "8", "10", "12"], "ans": 3 },
+  { "q": "What is the SI unit of Pressure?", "options": ["Pascal", "Newton", "Joule", "Watt"], "ans": 0 },
+  { "q": "Which gas is known as Laughing Gas?", "options": ["Nitric Oxide", "Nitrous Oxide", "Nitrogen Dioxide", "Carbon Monoxide"], "ans": 1 },
+  { "q": "Who is the author of 'A Brief History of Time'?", "options": ["Carl Sagan", "Neil deGrasse Tyson", "Stephen Hawking", "Richard Feynman"], "ans": 2 },
+  { "q": "What is the value of Avogadro's number?", "options": ["6.022 x 10^23", "3.14 x 10^10", "1.6 x 10^-19", "9.8 x 10^5"], "ans": 0 },
+  { "q": "Which part of the brain controls balance and coordination?", "options": ["Cerebrum", "Cerebellum", "Medulla", "Thalamus"], "ans": 1 },
+  { "q": "What is the chemical formula for Glucose?", "options": ["C6H12O6", "C12H22O11", "CH4", "CO2"], "ans": 0 },
+  { "q": "Which state of matter has neither definite shape nor definite volume?", "options": ["Solid", "Liquid", "Gas", "Glass"], "ans": 2 },
+  { "q": "What is the capital of Australia?", "options": ["Sydney", "Melbourne", "Canberra", "Perth"], "ans": 2 },
+  { "q": "In Math, what is a polygon with 8 sides called?", "options": ["Hexagon", "Heptagon", "Octagon", "Nonagon"], "ans": 2 },
+  { "q": "Which scientist is associated with the laws of heredity?", "options": ["Charles Darwin", "Gregor Mendel", "Louis Pasteur", "Robert Hooke"], "ans": 1 },
+  { "q": "What is the main ore of Aluminum?", "options": ["Hematite", "Bauxite", "Magnetite", "Siderite"], "ans": 1 },
+  { "q": "What is the SI unit of Energy?", "options": ["Watt", "Newton", "Joule", "Volt"], "ans": 2 },
+  { "q": "Which element has the symbol 'Sn'?", "options": ["Antimony", "Lead", "Tin", "Zinc"], "ans": 2 },
+  { "q": "What is the percentage of Nitrogen in Earth's atmosphere?", "options": ["21%", "78%", "0.03%", "1%"], "ans": 1 },
+  { "q": "Which lens is used to correct Myopia (Nearsightedness)?", "options": ["Convex", "Concave", "Cylindrical", "Bifocal"], "ans": 1 },
+  { "q": "What is the chemical formula for Baking Soda?", "options": ["Na2CO3", "NaHCO3", "NaOH", "KOH"], "ans": 1 },
+  { "q": "Who discovered the Electron?", "options": ["Ernest Rutherford", "J.J. Thomson", "James Chadwick", "John Dalton"], "ans": 1 },
+  { "q": "What is the area of a triangle with base 10 and height 5?", "options": ["50", "25", "15", "100"], "ans": 1 },
+  { "q": "Which acid is present in an ant's sting?", "options": ["Formic Acid", "Acetic Acid", "Citric Acid", "Oxalic Acid"], "ans": 0 },
+  { "q": "What is the escape velocity of Earth?", "options": ["9.8 km/s", "11.2 km/s", "15.0 km/s", "7.9 km/s"], "ans": 1 },
+  { "q": "Which planet rotates on its side?", "options": ["Neptune", "Uranus", "Jupiter", "Saturn"], "ans": 1 },
+  { "q": "What is the study of fossils called?", "options": ["Biology", "Archaeology", "Paleontology", "Geology"], "ans": 2 },
+  { "q": "What is the sum of the first 100 natural numbers?", "options": ["5000", "5050", "5100", "5500"], "ans": 1 },
+  { "q": "Which organelle is known as the 'Powerhouse of the cell'?", "options": ["Nucleus", "Ribosome", "Mitochondria", "Golgi Body"], "ans": 2 },
+  { "q": "What is the chemical symbol for Lead?", "options": ["Ld", "Pb", "Le", "Sn"], "ans": 1 },
+  { "q": "Who invented the Periodic Table?", "options": ["Mendeleev", "Dalton", "Bohr", "Rutherford"], "ans": 0 },
+  { "q": "Which country is known as the 'Land of the Rising Sun'?", "options": ["China", "Korea", "Japan", "Thailand"], "ans": 2 },
+  { "q": "What is the process by which plants lose water through leaves?", "options": ["Photosynthesis", "Respiration", "Transpiration", "Evaporation"], "ans": 2 },
+  { "q": "How many chambers does the human heart have?", "options": ["2", "3", "4", "5"], "ans": 2 },
+  { "q": "What is the value of 0 Kelvin in Celsius?", "options": ["0°C", "-100°C", "-273.15°C", "-300°C"], "ans": 2 },
+  { "q": "Which instrument measures atmospheric pressure?", "options": ["Anemometer", "Hydrometer", "Barometer", "Thermometer"], "ans": 2 },
+  { "q": "What is the primary gas in the atmosphere of Venus?", "options": ["Oxygen", "Nitrogen", "Carbon Dioxide", "Helium"], "ans": 2 },
+  { "q": "Which scientist discovered the law of the pendulum?", "options": ["Newton", "Galileo", "Kepler", "Copernicus"], "ans": 1 },
+  { "q": "What is the largest moon of Saturn?", "options": ["Europa", "Ganymede", "Titan", "Callisto"], "ans": 2 }
+],
+5: [
+  { "q": "What is the chemical name for Vitamin C?", "options": ["Retinol", "Ascorbic Acid", "Calciferol", "Tocopherol"], "ans": 1 },
+  { "q": "In a right-angled triangle, what is the square of the hypotenuse equal to?", "options": ["Sum of sides", "Difference of squares", "Product of sides", "Sum of squares of other two sides"], "ans": 3 },
+  { "q": "Which planet has the shortest day in our solar system?", "options": ["Earth", "Mars", "Jupiter", "Venus"], "ans": 2 },
+  { "q": "What is the unit of Luminous Intensity?", "options": ["Mole", "Candela", "Lumen", "Lux"], "ans": 1 },
+  { "q": "Which scientist proposed the 'Plum Pudding' model of the atom?", "options": ["Rutherford", "Bohr", "J.J. Thomson", "Dalton"], "ans": 2 },
+  { "q": "What is the largest cell in the human body?", "options": ["Nerve Cell", "Muscle Cell", "Ovum", "Sperm"], "ans": 2 },
+  { "q": "What is the chemical formula for Ozone?", "options": ["O2", "O3", "O4", "CO"], "ans": 1 },
+  { "q": "How many degrees are in the sum of interior angles of a pentagon?", "options": ["360°", "540°", "720°", "180°"], "ans": 1 },
+  { "q": "Which part of the sun is visible during a total solar eclipse?", "options": ["Core", "Photosphere", "Corona", "Chromosphere"], "ans": 2 },
+  { "q": "What is the most electronegative element in the periodic table?", "options": ["Oxygen", "Chlorine", "Fluorine", "Nitrogen"], "ans": 2 },
+  { "q": "Who is the only person to win Nobel Prizes in two different sciences?", "options": ["Albert Einstein", "Marie Curie", "Linus Pauling", "John Bardeen"], "ans": 1 },
+  { "q": "What is the formula for calculating Density?", "options": ["Mass / Volume", "Mass x Volume", "Force / Area", "Volume / Mass"], "ans": 0 },
+  { "q": "Which ocean is S-shaped?", "options": ["Pacific", "Indian", "Atlantic", "Arctic"], "ans": 2 },
+  { "q": "What is the value of Log 100 to the base 10?", "options": ["1", "2", "10", "100"], "ans": 1 },
+  { "q": "Which element is commonly used as a semiconductor?", "options": ["Iron", "Silicon", "Silver", "Lead"], "ans": 1 },
+  { "q": "What is the scientific name for the 'Voice Box'?", "options": ["Pharynx", "Trachea", "Larynx", "Esophagus"], "ans": 2 },
+  { "q": "In which year did the Titanic sink?", "options": ["1910", "1912", "1914", "1920"], "ans": 1 },
+  { "q": "What is the derivative of x squared?", "options": ["x", "2x", "2", "x/2"], "ans": 1 },
+  { "q": "Which gas is filled in electric bulbs?", "options": ["Nitrogen", "Argon", "Oxygen", "Hydrogen"], "ans": 1 },
+  { "q": "Who discovered the circulation of blood?", "options": ["William Harvey", "Edward Jenner", "Louis Pasteur", "Robert Koch"], "ans": 0 },
+  { "q": "What is the square of 25?", "options": ["525", "625", "725", "425"], "ans": 1 },
+  { "q": "What is the lightest metal?", "options": ["Sodium", "Lithium", "Aluminum", "Magnesium"], "ans": 1 },
+  { "q": "Which country has the longest coastline?", "options": ["USA", "Russia", "Canada", "Australia"], "ans": 2 },
+  { "q": "What is the refractive index of water?", "options": ["1.00", "1.33", "1.50", "2.42"], "ans": 1 },
+  { "q": "How many bytes are in a Megabyte?", "options": ["1000", "1024", "1048", "1000000"], "ans": 1 },
+  { "q": "Which law relates Pressure and Volume of a gas at constant temperature?", "options": ["Charles's Law", "Boyle's Law", "Avogadro's Law", "Gay-Lussac's Law"], "ans": 1 },
+  { "q": "What is the capital of Canada?", "options": ["Toronto", "Montreal", "Vancouver", "Ottawa"], "ans": 3 },
+  { "q": "How many ribs are in the human body?", "options": ["12", "20", "24", "28"], "ans": 2 },
+  { "q": "Which gland is known as the Master Gland?", "options": ["Thyroid", "Adrenal", "Pituitary", "Pancreas"], "ans": 2 },
+  { "q": "What is the chemical formula for Calcium Carbonate?", "options": ["CaO", "CaCO3", "Ca(OH)2", "CaCl2"], "ans": 1 },
+  { "q": "What is the speed of sound in air (approx)?", "options": ["300 m/s", "343 m/s", "500 m/s", "1000 m/s"], "ans": 1 },
+  { "q": "Which continent has the most countries?", "options": ["Asia", "Europe", "Africa", "North America"], "ans": 2 },
+  { "q": "What is the value of Sin 90 degrees?", "options": ["0", "0.5", "1", "-1"], "ans": 2 },
+  { "q": "Who is known as the 'Lady with the Lamp'?", "options": ["Mother Teresa", "Florence Nightingale", "Sarojini Naidu", "Joan of Arc"], "ans": 1 },
+  { "q": "Which element has the symbol 'W'?", "options": ["Tungsten", "Wood", "Water", "Tantalum"], "ans": 0 },
+  { "q": "What is the study of birds called?", "options": ["Entomology", "Ornithology", "Ichthyology", "Herpetology"], "ans": 1 },
+  { "q": "How many kilometers are in one nautical mile?", "options": ["1.5 km", "1.609 km", "1.852 km", "2.0 km"], "ans": 2 },
+  { "q": "Which organ produces Insulin?", "options": ["Liver", "Kidney", "Pancreas", "Gallbladder"], "ans": 2 },
+  { "q": "What is the chemical formula for Dry Ice?", "options": ["CO", "CO2", "H2O", "N2O"], "ans": 1 },
+  { "q": "Which city hosted the first modern Olympic Games?", "options": ["Paris", "Athens", "London", "Rome"], "ans": 1 },
+  { "q": "What is the SI unit of Magnetic Flux?", "options": ["Tesla", "Weber", "Henry", "Farad"], "ans": 1 },
+  { "q": "In Math, what is the term for a line that touches a circle at only one point?", "options": ["Secant", "Chord", "Tangent", "Diameter"], "ans": 2 },
+  { "q": "What is the most common isotope of Hydrogen?", "options": ["Deuterium", "Tritium", "Protium", "Hydronium"], "ans": 2 },
+  { "q": "Which state of India is the largest by area?", "options": ["Maharashtra", "Madhya Pradesh", "Rajasthan", "Uttar Pradesh"], "ans": 2 },
+  { "q": "What is the power of accommodation of the eye?", "options": ["Vision range", "Ability to focus", "Light sensitivity", "Color detection"], "ans": 1 },
+  { "q": "Which blood cells are responsible for clotting?", "options": ["RBCs", "WBCs", "Platelets", "Plasma"], "ans": 2 },
+  { "q": "What is the unit of power of a lens?", "options": ["Meter", "Dioptre", "Watt", "Lux"], "ans": 1 },
+  { "q": "Who discovered the Neutron?", "options": ["James Chadwick", "Ernest Rutherford", "Niels Bohr", "Enrico Fermi"], "ans": 0 },
+  { "q": "What is the value of 11 cubed?", "options": ["1221", "1331", "1441", "1551"], "ans": 1 },
+  { "q": "Which is the largest gland in the human body?", "options": ["Pancreas", "Thyroid", "Liver", "Adrenal"], "ans": 2 }
+],
+6: [
+  { "q": "What is the escape velocity of the Moon?", "options": ["2.38 km/s", "11.2 km/s", "5.0 km/s", "1.6 km/s"], "ans": 0 },
+  { "q": "Which acid is found in vinegar?", "options": ["Citric Acid", "Acetic Acid", "Malic Acid", "Tartaric Acid"], "ans": 1 },
+  { "q": "What is the value of the Stefan-Boltzmann constant?", "options": ["6.67 x 10^-11", "5.67 x 10^-8", "1.38 x 10^-23", "8.314"], "ans": 1 },
+  { "q": "Which part of the brain connects the two hemispheres?", "options": ["Thalamus", "Hypothalamus", "Corpus Callosum", "Pons"], "ans": 2 },
+  { "q": "What is the chemical name of Bleaching Powder?", "options": ["Calcium Chloride", "Calcium Oxychloride", "Sodium Hypochlorite", "Calcium Carbonate"], "ans": 1 },
+  { "q": "In a circle, what is the ratio of circumference to diameter?", "options": ["Pi", "2 Pi", "Radius", "1"], "ans": 0 },
+  { "q": "Which element has the highest melting point?", "options": ["Iron", "Tungsten", "Carbon", "Platinum"], "ans": 1 },
+  { "q": "What is the unit of Radioactivity?", "options": ["Joule", "Becquerel", "Tesla", "Watt"], "ans": 1 },
+  { "q": "Which metal is used in the galvanization of iron?", "options": ["Copper", "Aluminum", "Zinc", "Tin"], "ans": 2 },
+  { "q": "How many teeth does a human child (milk teeth) have?", "options": ["20", "24", "28", "32"], "ans": 0 },
+  { "q": "What is the chemical formula for Chloroform?", "options": ["CH4", "CHCl3", "CH2Cl2", "CCl4"], "ans": 1 },
+  { "q": "Which mountain is known as the 'Savage Mountain'?", "options": ["Everest", "K2", "Kangchenjunga", "Lhotse"], "ans": 1 },
+  { "q": "What is the square root of 1024?", "options": ["30", "32", "34", "36"], "ans": 1 },
+  { "q": "Who is the father of Indian Space Program?", "options": ["Homi Bhabha", "Vikram Sarabhai", "A.P.J. Abdul Kalam", "C.V. Raman"], "ans": 1 },
+  { "q": "What is the SI unit of Inductance?", "options": ["Farad", "Henry", "Tesla", "Weber"], "ans": 1 },
+  { "q": "Which enzyme is found in human saliva?", "options": ["Pepsin", "Trypsin", "Amylase", "Lipase"], "ans": 2 },
+  { "q": "What is the angle of dip at the magnetic poles of Earth?", "options": ["0°", "45°", "90°", "180°"], "ans": 2 },
+  { "q": "Who proposed the 'Big Bang' theory?", "options": ["Georges Lemaître", "Edwin Hubble", "Stephen Hawking", "Albert Einstein"], "ans": 0 },
+  { "q": "What is the chemical symbol for Antimony?", "options": ["An", "Sb", "At", "Sn"], "ans": 1 },
+  { "q": "How many bits are in an IPv4 address?", "options": ["16", "32", "64", "128"], "ans": 1 },
+  { "q": "Which hormone is known as the 'Fight or Flight' hormone?", "options": ["Insulin", "Thyroxine", "Adrenaline", "Estrogen"], "ans": 2 },
+  { "q": "What is the sum of angles in a quadrilateral?", "options": ["180°", "270°", "360°", "540°"], "ans": 2 },
+  { "q": "Which planet is known as the 'Gas Giant'?", "options": ["Mars", "Venus", "Jupiter", "Mercury"], "ans": 2 },
+  { "q": "Who discovered X-rays?", "options": ["Marie Curie", "Wilhelm Röntgen", "Thomas Edison", "Isaac Newton"], "ans": 1 },
+  { "q": "What is the chemical formula for Epsom Salt?", "options": ["NaCl", "MgSO4", "KCl", "CaSO4"], "ans": 1 },
+  { "q": "Which is the deepest point in the world's oceans?", "options": ["Java Trench", "Mariana Trench", "Tonga Trench", "Puerto Rico Trench"], "ans": 1 },
+  { "q": "What is the value of 1 Horsepower in Watts?", "options": ["500 W", "746 W", "1000 W", "1200 W"], "ans": 1 },
+  { "q": "Which gas is responsible for the smell of rotten eggs?", "options": ["SO2", "H2S", "CO2", "CH4"], "ans": 1 },
+  { "q": "What is the slope of a horizontal line?", "options": ["0", "1", "Undefined", "Infinite"], "ans": 0 },
+  { "q": "Which country is the largest producer of coffee?", "options": ["Vietnam", "Colombia", "Brazil", "Ethiopia"], "ans": 2 },
+  { "q": "What is the distance of one light year (approx)?", "options": ["9.46 trillion km", "1 billion km", "150 million km", "5 trillion km"], "ans": 0 },
+  { "q": "Which organ in the human body can regenerate itself?", "options": ["Heart", "Lungs", "Liver", "Brain"], "ans": 2 },
+  { "q": "What is the chemical symbol for Platinum?", "options": ["Pl", "Pt", "Pa", "Pu"], "ans": 1 },
+  { "q": "Who won the first Nobel Prize in Physics?", "options": ["Einstein", "Newton", "Röntgen", "Bohr"], "ans": 2 },
+  { "q": "What is the value of Tan 45 degrees?", "options": ["0", "0.5", "1", "Infinity"], "ans": 2 },
+  { "q": "Which part of the plant performs respiration?", "options": ["Roots", "Leaves", "Stem", "All parts"], "ans": 3 },
+  { "q": "What is the unit of Specific Resistance?", "options": ["Ohm", "Ohm-meter", "Volt", "Ampere"], "ans": 1 },
+  { "q": "Who wrote the national anthem of India?", "options": ["Bankim Chandra", "Rabindranath Tagore", "Sarojini Naidu", "Premchand"], "ans": 1 },
+  { "q": "What is the chemical name of Vitamin B12?", "options": ["Thiamine", "Riboflavin", "Cyanocobalamin", "Niacin"], "ans": 2 },
+  { "q": "Which is the largest satellite of Jupiter?", "options": ["Europa", "Ganymede", "Io", "Callisto"], "ans": 1 },
+  { "q": "What is the value of 12 squared + 5 squared?", "options": ["144", "169", "25", "13"], "ans": 1 },
+  { "q": "Which mirror is used in car headlights?", "options": ["Plane", "Convex", "Concave", "Cylindrical"], "ans": 2 },
+  { "q": "What is the chemical formula for Washing Soda?", "options": ["NaHCO3", "Na2CO3", "NaOH", "KOH"], "ans": 1 },
+  { "q": "Which vitamin is essential for blood clotting?", "options": ["Vit A", "Vit C", "Vit D", "Vit K"], "ans": 3 },
+  { "q": "What is the SI unit of Viscosity?", "options": ["Poiseuille", "Pascal", "Newton", "Joule"], "ans": 0 },
+  { "q": "How many strings does a violin have?", "options": ["3", "4", "5", "6"], "ans": 1 },
+  { "q": "Who invented the first airplane?", "options": ["Wright Brothers", "Ford", "Edison", "Graham Bell"], "ans": 0 },
+  { "q": "What is the chemical symbol for Mercury?", "options": ["Me", "Hg", "Mg", "Ag"], "ans": 1 },
+  { "q": "Which ocean is the deepest?", "options": ["Atlantic", "Indian", "Pacific", "Arctic"], "ans": 2 },
+  { "q": "What is the cube root of 27?", "options": ["2", "3", "4", "9"], "ans": 1 }
+],
+7: [
+  { "q": "What is the derivative of sin(x)?", "options": ["cos(x)", "-cos(x)", "tan(x)", "sec(x)"], "ans": 0 },
+  { "q": "Which law states that the total energy of an isolated system remains constant?", "options": ["First Law of Thermodynamics", "Second Law of Thermodynamics", "Newton's Law", "Hooke's Law"], "ans": 0 },
+  { "q": "What is the chemical formula for Aspirin?", "options": ["C9H8O4", "C6H12O6", "C2H5OH", "CH3COOH"], "ans": 0 },
+  { "q": "Which elementary particle is responsible for the mass of other particles?", "options": ["Electron", "Proton", "Higgs Boson", "Neutrino"], "ans": 2 },
+  { "q": "What is the value of the gas constant (R)?", "options": ["8.314 J/mol·K", "6.626 J/s", "1.38 x 10^-23", "9.11 x 10^-31"], "ans": 0 },
+  { "q": "Which is the rarest element on Earth by natural occurrence?", "options": ["Uranium", "Astatine", "Francium", "Plutonium"], "ans": 1 },
+  { "q": "What is the integral of 1/x?", "options": ["x^2", "ln(x)", "e^x", "1"], "ans": 1 },
+  { "q": "Which planet has the highest surface temperature?", "options": ["Mercury", "Venus", "Mars", "Jupiter"], "ans": 1 },
+  { "q": "What is the primary ore of Mercury?", "options": ["Cinnabar", "Galena", "Pyrite", "Bauxite"], "ans": 0 },
+  { "q": "Who is credited with the discovery of the Neutron?", "options": ["Chadwick", "Rutherford", "Thomson", "Bohr"], "ans": 0 },
+  { "q": "What is the unit of Luminous Flux?", "options": ["Watt", "Lumen", "Candela", "Lux"], "ans": 1 },
+  { "q": "In which part of the cell does the Krebs cycle occur?", "options": ["Ribosome", "Nucleus", "Mitochondria", "Cytoplasm"], "ans": 2 },
+  { "q": "What is the chemical name of Vitamin K1?", "options": ["Phylloquinone", "Thiamine", "Calciferol", "Niacin"], "ans": 0 },
+  { "q": "Which mathematical constant is the base of natural logarithms?", "options": ["Pi", "e", "Phi", "i"], "ans": 1 },
+  { "q": "What is the work done in a closed loop for a conservative force?", "options": ["1", "Infinite", "0", "Depends on path"], "ans": 2 },
+  { "q": "Which type of mirror is used by dentists?", "options": ["Convex", "Concave", "Plane", "Bifocal"], "ans": 1 },
+  { "q": "What is the chemical symbol for Tungsten?", "options": ["Tu", "Tg", "W", "Tn"], "ans": 2 },
+  { "q": "Who formulated the Laws of Planetary Motion?", "options": ["Galileo", "Newton", "Kepler", "Copernicus"], "ans": 2 },
+  { "q": "What is the molar mass of Heavy Water (D2O)?", "options": ["18 g/mol", "20 g/mol", "22 g/mol", "16 g/mol"], "ans": 1 },
+  { "q": "Which is the only planet to rotate clockwise?", "options": ["Mars", "Jupiter", "Venus", "Uranus"], "ans": 2 },
+  { "q": "What is the sum of the first 20 odd numbers?", "options": ["200", "400", "380", "420"], "ans": 1 },
+  { "q": "Which blood vessel carries deoxygenated blood from the heart to the lungs?", "options": ["Aorta", "Pulmonary Vein", "Pulmonary Artery", "Vena Cava"], "ans": 2 },
+  { "q": "What is the pH of human blood?", "options": ["6.4", "7.0", "7.4", "8.2"], "ans": 2 },
+  { "q": "Who discovered the laws of electrolysis?", "options": ["Ohm", "Faraday", "Ampere", "Volta"], "ans": 1 },
+  { "q": "Which element is used as a moderator in nuclear reactors?", "options": ["Boron", "Graphite", "Iron", "Lead"], "ans": 1 },
+  { "q": "What is the value of Plank's constant (h)?", "options": ["6.626 x 10^-34 Js", "3 x 10^8 m/s", "1.6 x 10^-19 C", "6.02 x 10^23"], "ans": 0 },
+  { "q": "Which country has the most volcanoes?", "options": ["Japan", "Iceland", "Indonesia", "USA"], "ans": 2 },
+  { "q": "What is the chemical name of Vitamin B3?", "options": ["Niacin", "Biotin", "Folic Acid", "Riboflavin"], "ans": 0 },
+  { "q": "Which theorem relates the sides of a right triangle?", "options": ["Euler's Theorem", "Pythagoras Theorem", "Fermat's Theorem", "Taylor's Theorem"], "ans": 1 },
+  { "q": "What is the escape velocity of Earth in miles per hour?", "options": ["15,000", "25,000", "35,000", "11,000"], "ans": 1 },
+  { "q": "Which gas is used in the manufacture of Vanaspati Ghee?", "options": ["Oxygen", "Nitrogen", "Hydrogen", "CO2"], "ans": 2 },
+  { "q": "What is the unit of Capacitance?", "options": ["Ohm", "Farad", "Henry", "Tesla"], "ans": 1 },
+  { "q": "Who is the author of 'The Mathematical Principles of Natural Philosophy'?", "options": ["Einstein", "Newton", "Leibniz", "Descartes"], "ans": 1 },
+  { "q": "What is the process of heating an ore below its melting point in the presence of air?", "options": ["Calcination", "Roasting", "Smelting", "Refining"], "ans": 1 },
+  { "q": "How many time zones does Russia have?", "options": ["9", "10", "11", "12"], "ans": 2 },
+  { "q": "What is the bond angle in a water molecule?", "options": ["90°", "104.5°", "109.5°", "120°"], "ans": 1 },
+  { "q": "Which subatomic particle was the first to be discovered?", "options": ["Proton", "Neutron", "Electron", "Quark"], "ans": 2 },
+  { "q": "What is the common name for Sodium Bicarbonate?", "options": ["Baking Soda", "Washing Soda", "Bleaching Powder", "Caustic Soda"], "ans": 0 },
+  { "q": "Which gland disappears in adults but is active in children?", "options": ["Pituitary", "Thyroid", "Thymus", "Adrenal"], "ans": 2 },
+  { "q": "What is the binary equivalent of the decimal number 10?", "options": ["1001", "1010", "1100", "1111"], "ans": 1 },
+  { "q": "Which layer of the Sun is the hottest?", "options": ["Photosphere", "Core", "Corona", "Chromosphere"], "ans": 1 },
+  { "q": "What is the SI unit of Electric Charge?", "options": ["Ampere", "Coulomb", "Volt", "Ohm"], "ans": 1 },
+  { "q": "Which country is the largest producer of gold?", "options": ["South Africa", "Russia", "Australia", "China"], "ans": 3 },
+  { "q": "What is the derivative of e^x?", "options": ["e^x", "xe^(x-1)", "ln(e)", "1"], "ans": 0 },
+  { "q": "Which part of the brain is responsible for high-level thinking?", "options": ["Cerebellum", "Brainstem", "Cerebrum", "Medulla"], "ans": 2 },
+  { "q": "What is the chemical symbol for Tin?", "options": ["Ti", "Sn", "Sb", "Pb"], "ans": 1 },
+  { "q": "Which law states that V/T = constant?", "options": ["Boyle's Law", "Charles's Law", "Gay-Lussac's Law", "Avogadro's Law"], "ans": 1 },
+  { "q": "What is the maximum number of electrons that can be in the M shell?", "options": ["8", "18", "32", "50"], "ans": 1 },
+  { "q": "Which scientist discovered Radioactivity?", "options": ["Marie Curie", "Henri Becquerel", "Ernest Rutherford", "Enrico Fermi"], "ans": 1 },
+  { "q": "What is the sum of interior angles of a hexagon?", "options": ["360°", "540°", "720°", "900°"], "ans": 2 }
+],
+8: [
+  { "q": "What is the value of Cos 0 degrees?", "options": ["0", "1", "-1", "0.5"], "ans": 1 },
+  { "q": "Which element is liquid at room temperature besides Mercury?", "options": ["Gallium", "Bromine", "Cesium", "Francium"], "ans": 1 },
+  { "q": "What is the formula for the volume of a sphere?", "options": ["(4/3)πr³", "4πr²", "πr²h", "(1/3)πr²h"], "ans": 0 },
+  { "q": "Who proposed the 'Uncertainty Principle'?", "options": ["Schrödinger", "Heisenberg", "Einstein", "Planck"], "ans": 1 },
+  { "q": "Which is the densest naturally occurring element?", "options": ["Lead", "Osmium", "Gold", "Uranium"], "ans": 1 },
+  { "q": "What is the half-life of Carbon-14 (approx)?", "options": ["1000 years", "5730 years", "10000 years", "50000 years"], "ans": 1 },
+  { "q": "Which metal has the highest electrical conductivity?", "options": ["Copper", "Silver", "Gold", "Aluminum"], "ans": 1 },
+  { "q": "What is the power of a lens with focal length 0.5 meters?", "options": ["1 D", "2 D", "0.5 D", "4 D"], "ans": 1 },
+  { "q": "In organic chemistry, what is the suffix for an Alkyne?", "options": ["-ane", "-ene", "-yne", "-ol"], "ans": 2 },
+  { "q": "Who is known as the father of Geometry?", "options": ["Pythagoras", "Euclid", "Archimedes", "Aristotle"], "ans": 1 },
+  { "q": "What is the SI unit of Surface Tension?", "options": ["Newton/meter", "Joule/meter", "Pascal", "Watt"], "ans": 0 },
+  { "q": "Which acid is found in the stomach to aid digestion?", "options": ["Sulfuric Acid", "Nitric Acid", "Hydrochloric Acid", "Acetic Acid"], "ans": 2 },
+  { "q": "What is the value of 10! (10 factorial)?", "options": ["3,628,800", "1,000,000", "500,400", "720,000"], "ans": 0 },
+  { "q": "Which scientist discovered the law of flotation?", "options": ["Newton", "Archimedes", "Pascal", "Galileo"], "ans": 1 },
+  { "q": "What is the chemical symbol for Gold?", "options": ["Ag", "Au", "Gd", "Fe"], "ans": 1 },
+  { "q": "Which hormone regulates the 'sleep-wake' cycle?", "options": ["Cortisol", "Melatonin", "Oxytocin", "Dopamine"], "ans": 1 },
+  { "q": "What is the percentage of Oxygen in the human body (by mass)?", "options": ["45%", "65%", "75%", "85%"], "ans": 1 },
+  { "q": "Which is the largest desert in Asia?", "options": ["Thar", "Gobi", "Sahara", "Arabian"], "ans": 1 },
+  { "q": "What is the chemical formula for Potassium Permanganate?", "options": ["KMnO4", "K2CrO4", "KClO3", "KOH"], "ans": 0 },
+  { "q": "Who invented the barometer?", "options": ["Pascal", "Torricelli", "Galileo", "Boyle"], "ans": 1 },
+  { "q": "What is the limit of (sin x)/x as x approaches 0?", "options": ["0", "1", "Infinite", "Undefined"], "ans": 1 },
+  { "q": "Which gas is used in MRI machines to cool the magnets?", "options": ["Liquid Nitrogen", "Liquid Helium", "Liquid Oxygen", "Argon"], "ans": 1 },
+  { "q": "What is the value of the 'Golden Ratio' (approx)?", "options": ["1.414", "1.618", "2.718", "3.142"], "ans": 1 },
+  { "q": "Which element has the atomic number 79?", "options": ["Silver", "Gold", "Platinum", "Mercury"], "ans": 1 },
+  { "q": "In which state of matter is the speed of sound fastest?", "options": ["Gas", "Liquid", "Solid", "Vacuum"], "ans": 2 },
+  { "q": "What is the unit of Molar Conductivity?", "options": ["S m^2 mol^-1", "Ohm", "Siemens", "Volt"], "ans": 0 },
+  { "q": "Who discovered the vaccine for Smallpox?", "options": ["Louis Pasteur", "Edward Jenner", "Alexander Fleming", "Jonas Salk"], "ans": 1 },
+  { "q": "What is the chemical name of Dry Ice?", "options": ["Solid Oxygen", "Solid Carbon Dioxide", "Solid Nitrogen", "Solid Methane"], "ans": 1 },
+  { "q": "How many ribs are there in a human body?", "options": ["12", "24", "32", "10"], "ans": 1 },
+  { "q": "Which city is known as the 'Silicon Valley of India'?", "options": ["Hyderabad", "Mumbai", "Pune", "Bengaluru"], "ans": 3 },
+  { "q": "What is the main component of LPG?", "options": ["Methane", "Ethane", "Propane/Butane", "Hydrogen"], "ans": 2 },
+  { "q": "Who is the father of Modern Chemistry?", "options": ["Dalton", "Lavoisier", "Boyle", "Mendeleev"], "ans": 1 },
+  { "q": "What is the square root of 2 (approx)?", "options": ["1.732", "1.414", "2.236", "1.618"], "ans": 1 },
+  { "q": "Which planet is known as the 'Blue Planet'?", "options": ["Neptune", "Earth", "Uranus", "Jupiter"], "ans": 1 },
+  { "q": "What is the chemical symbol for Radon?", "options": ["Rd", "Rn", "Ra", "Ro"], "ans": 1 },
+  { "q": "Which instrument is used to measure humidity?", "options": ["Barometer", "Hydrometer", "Hygrometer", "Anemometer"], "ans": 2 },
+  { "q": "Who wrote 'Principia Mathematica'?", "options": ["Newton", "Russell/Whitehead", "Euclid", "Descartes"], "ans": 1 },
+  { "q": "What is the SI unit of Torque?", "options": ["Joule", "Newton-meter", "Watt", "Pascal"], "ans": 1 },
+  { "q": "Which gas is used in deep-sea diving tanks mixed with oxygen?", "options": ["Nitrogen", "Helium", "Hydrogen", "Argon"], "ans": 1 },
+  { "q": "What is the total number of bones in a newborn baby?", "options": ["206", "270", "300", "350"], "ans": 2 },
+  { "q": "Which city is called the 'Windy City'?", "options": ["London", "Chicago", "New York", "Paris"], "ans": 1 },
+  { "q": "What is the chemical formula for Sand?", "options": ["CaCO3", "SiO2", "NaCl", "MgO"], "ans": 1 },
+  { "q": "Who discovered the law of constant proportions?", "options": ["Dalton", "Proust", "Lavoisier", "Gay-Lussac"], "ans": 1 },
+  { "q": "What is the value of g on the surface of the Moon (approx)?", "options": ["1.6 m/s²", "3.7 m/s²", "9.8 m/s²", "0 m/s²"], "ans": 0 },
+  { "q": "Which part of the brain controls hunger and thirst?", "options": ["Cerebrum", "Cerebellum", "Hypothalamus", "Thalamus"], "ans": 2 },
+  { "q": "What is the molar volume of an ideal gas at STP?", "options": ["11.2 L", "22.4 L", "44.8 L", "5.6 L"], "ans": 1 },
+  { "q": "Which metal is the poorest conductor of heat?", "options": ["Lead", "Iron", "Gold", "Silver"], "ans": 0 },
+  { "q": "Who gave the slogan 'Jai Jawan Jai Kisan'?", "options": ["Nehru", "Lal Bahadur Shastri", "Indira Gandhi", "Patel"], "ans": 1 },
+  { "q": "What is the identity of tan(x) in terms of sin and cos?", "options": ["sin/cos", "cos/sin", "1/sin", "1/cos"], "ans": 0 },
+  { "q": "Which is the largest organ in the human body?", "options": ["Liver", "Lungs", "Skin", "Intestine"], "ans": 2 }
+],
+9: [
+  { "q": "What is the bond order of the Oxygen molecule (O2)?", "options": ["1", "1.5", "2", "2.5"], "ans": 2 },
+  { "q": "What is the value of the Permeability of Free Space (μ₀)?", "options": ["4π × 10⁻⁷ H/m", "8.85 × 10⁻¹² F/m", "9 × 10⁹ N m²/C²", "1.6 × 10⁻¹⁹ J"], "ans": 0 },
+  { "q": "Which mathematician is known for the 'Incompleteness Theorems'?", "options": ["Alan Turing", "Kurt Gödel", "John von Neumann", "Bernhard Riemann"], "ans": 1 },
+  { "q": "What is the chemical name of the explosive RDX?", "options": ["Cyclotrimethylenetrinitramine", "Trinitrotoluene", "Pentaerythritol Tetranitrate", "Nitrocellulose"], "ans": 0 },
+  { "q": "In which layer of the atmosphere do meteors typically burn up?", "options": ["Troposphere", "Stratosphere", "Mesosphere", "Exosphere"], "ans": 2 },
+  { "q": "What is the integral of log(x)?", "options": ["1/x", "x log(x) - x", "x log(x) + x", "log(x)^2"], "ans": 1 },
+  { "q": "Which element has the highest first ionization energy?", "options": ["Hydrogen", "Helium", "Fluorine", "Neon"], "ans": 1 },
+  { "q": "The 'Chandrasekhar Limit' is related to which celestial objects?", "options": ["Black Holes", "White Dwarfs", "Neutron Stars", "Red Giants"], "ans": 1 },
+  { "q": "What is the chemical formula for Pyrophosphoric Acid?", "options": ["H3PO4", "H4P2O7", "HPO3", "H3PO3"], "ans": 1 },
+  { "q": "Who was the first person to reach the South Pole?", "options": ["Robert Falcon Scott", "Roald Amundsen", "Ernest Shackleton", "Richard Byrd"], "ans": 1 },
+  { "q": "What is the unit of the 'Decay Constant' in radioactivity?", "options": ["Seconds", "Seconds⁻¹", "Becquerel", "Curie"], "ans": 1 },
+  { "q": "Which part of the human ear converts sound vibrations into electrical signals?", "options": ["Eardrum", "Ossicles", "Cochlea", "Auditory Canal"], "ans": 2 },
+  { "q": "What is the value of 1 Parsec in Light Years?", "options": ["1.58", "2.44", "3.26", "4.12"], "ans": 2 },
+  { "q": "Which gas is known as 'Strangers Gas'?", "options": ["Argon", "Xenon", "Krypton", "Neon"], "ans": 1 },
+  { "q": "What is the sum of the series 1 + 1/2 + 1/4 + 1/8 + ... to infinity?", "options": ["1.5", "2", "3", "Infinite"], "ans": 1 },
+  { "q": "Who is the only scientist to win two unshared Nobel Prizes?", "options": ["Marie Curie", "Linus Pauling", "John Bardeen", "Frederick Sanger"], "ans": 1 },
+  { "q": "What is the name of the process for industrial production of Ammonia?", "options": ["Ostwald Process", "Haber Process", "Contact Process", "Solvay Process"], "ans": 1 },
+  { "q": "Which theorem states that a function's value can be approximated by a polynomial?", "options": ["Taylor's Theorem", "Green's Theorem", "Stokes' Theorem", "Rolle's Theorem"], "ans": 0 },
+  { "q": "What is the main metal in the alloy 'Duralumin'?", "options": ["Copper", "Iron", "Aluminum", "Magnesium"], "ans": 2 },
+  { "q": "Which country has the most time zones in the world (including territories)?", "options": ["Russia", "USA", "France", "China"], "ans": 2 },
+  { "q": "What is the chemical symbol for Lutetium?", "options": ["Lt", "Lu", "Le", "Li"], "ans": 1 },
+  { "q": "Who proposed the 'Wave-Particle Duality' of matter?", "options": ["Louis de Broglie", "Max Planck", "Werner Heisenberg", "Erwin Schrödinger"], "ans": 0 },
+  { "q": "What is the volume of a cone with radius 'r' and height 'h'?", "options": ["πr²h", "(1/2)πr²h", "(1/3)πr²h", "(4/3)πr³"], "ans": 2 },
+  { "q": "Which is the largest satellite in our solar system?", "options": ["Titan", "Ganymede", "Callisto", "Io"], "ans": 1 },
+  { "q": "What is the chemical formula for Plaster of Paris?", "options": ["CaSO4·2H2O", "CaSO4·(1/2)H2O", "CaCO3", "CaO"], "ans": 1 },
+  { "q": "Who discovered the law of partial pressures of gases?", "options": ["Boyle", "Charles", "Dalton", "Graham"], "ans": 2 },
+  { "q": "What is the unit of Solid Angle?", "options": ["Radian", "Steradian", "Degree", "Gradian"], "ans": 1 },
+  { "q": "Which enzyme converts glucose to glucose-6-phosphate?", "options": ["Hexokinase", "Pepsin", "Amylase", "Lipase"], "ans": 0 },
+  { "q": "What is the value of 1.602 × 10⁻¹⁹ Joules in electron-volts?", "options": ["0.1 eV", "1 eV", "10 eV", "100 eV"], "ans": 1 },
+  { "q": "Which country is known as the 'Graveyard of Empires'?", "options": ["Iraq", "Afghanistan", "Vietnam", "Egypt"], "ans": 1 },
+  { "q": "What is the formula for 'Escape Velocity' from a planet?", "options": ["√(GM/R)", "√(2GM/R)", "GM/R²", "2GM/R"], "ans": 1 },
+  { "q": "In Math, what is the value of i⁴?", "options": ["i", "-i", "-1", "1"], "ans": 3 },
+  { "q": "Which element has the lowest boiling point?", "options": ["Hydrogen", "Helium", "Nitrogen", "Oxygen"], "ans": 1 },
+  { "q": "Who is the author of the 'Theory of Moral Sentiments'?", "options": ["Karl Marx", "Adam Smith", "John Locke", "Thomas Hobbes"], "ans": 1 },
+  { "q": "What is the chemical name of Vitamin B7?", "options": ["Biotin", "Folic Acid", "Niacin", "Pantothenic Acid"], "ans": 0 },
+  { "q": "Which mirror is used in a solar furnace?", "options": ["Convex", "Concave", "Plane", "Parabolic"], "ans": 1 },
+  { "q": "What is the cross product of two parallel vectors?", "options": ["1", "Product of magnitudes", "Zero vector", "Infinity"], "ans": 2 },
+  { "q": "Who discovered the 'Expanding Universe' through redshift?", "options": ["Albert Einstein", "Edwin Hubble", "Stephen Hawking", "Isaac Newton"], "ans": 1 },
+  { "q": "What is the chemical symbol for Osmium?", "options": ["Os", "Om", "Oi", "As"], "ans": 0 },
+  { "q": "Which gland in the human body regulates calcium levels?", "options": ["Thyroid", "Parathyroid", "Adrenal", "Pancreas"], "ans": 1 },
+  { "q": "What is the value of sin(2x) in terms of sin(x) and cos(x)?", "options": ["sin²x - cos²x", "2 sin(x) cos(x)", "sin(x) + cos(x)", "2 sin(x)"], "ans": 1 },
+  { "q": "Which gas is primarily responsible for the greenhouse effect on Venus?", "options": ["Methane", "Sulfur Dioxide", "Carbon Dioxide", "Ammonia"], "ans": 2 },
+  { "q": "What is the SI unit of Magnetic Inductance?", "options": ["Tesla", "Weber", "Henry", "Farad"], "ans": 2 },
+  { "q": "Who discovered the structure of DNA?", "options": ["Mendel", "Darwin", "Watson and Crick", "Pasteur"], "ans": 2 },
+  { "q": "What is the molarity of pure water?", "options": ["1 M", "10 M", "18 M", "55.5 M"], "ans": 3 },
+  { "q": "Which city is known as the 'City of Seven Hills'?", "options": ["Rome", "Athens", "Paris", "Jerusalem"], "ans": 0 },
+  { "q": "What is the formula for Centripetal Force?", "options": ["ma", "mv/r", "mv²/r", "mvr"], "ans": 2 },
+  { "q": "Which element is used in the control rods of nuclear reactors?", "options": ["Uranium", "Plutonium", "Cadmium", "Sodium"], "ans": 2 },
+  { "q": "What is the pH of a 0.01 M HCl solution?", "options": ["1", "2", "3", "4"], "ans": 1 },
+  { "q": "Who was the first Indian to win a Nobel Prize?", "options": ["C.V. Raman", "Mother Teresa", "Rabindranath Tagore", "Hargobind Khorana"], "ans": 2 }
+],
+10: [
+  { "q": "What is the chemical name of the first synthetic plastic?", "options": ["Polyethylene", "Bakelite", "Nylon", "Polystyrene"], "ans": 1 },
+  { "q": "What is the value of the Permittivity of Free Space (ε₀)?", "options": ["8.854 × 10⁻¹² F/m", "9 × 10⁹ N m²/C²", "1.6 × 10⁻¹⁹ C", "6.63 × 10⁻³⁴ Js"], "ans": 0 },
+  { "q": "Which law states that the induced EMF is proportional to the rate of change of magnetic flux?", "options": ["Lenz's Law", "Faraday's Law", "Ampere's Law", "Coulomb's Law"], "ans": 1 },
+  { "q": "What is the chemical formula for 'Heavy Water'?", "options": ["H2O", "D2O", "T2O", "H2O2"], "ans": 1 },
+  { "q": "In complex numbers, what is e^(iπ) + 1 equal to?", "options": ["0", "1", "-1", "i"], "ans": 0 },
+  { "q": "Which subatomic particle is the lightest?", "options": ["Proton", "Neutron", "Electron", "Neutrino"], "ans": 3 },
+  { "q": "What is the boiling point of Liquid Nitrogen?", "options": ["-196°C", "-210°C", "-273°C", "-150°C"], "ans": 0 },
+  { "q": "Who is the only person to receive two Nobel Prizes in the same category?", "options": ["Marie Curie", "John Bardeen", "Linus Pauling", "Frederick Sanger"], "ans": 1 },
+  { "q": "What is the molar mass of Sulfuric Acid (H2SO4)?", "options": ["90 g/mol", "94 g/mol", "98 g/mol", "102 g/mol"], "ans": 2 },
+  { "q": "Which planet has a day longer than its year?", "options": ["Mercury", "Venus", "Mars", "Jupiter"], "ans": 1 },
+  { "q": "What is the unit of 'Magnetic Dipole Moment'?", "options": ["Tesla", "Weber", "Ampere-meter²", "Henry"], "ans": 2 },
+  { "q": "What is the square root of -4?", "options": ["2", "-2", "2i", "-2i"], "ans": 2 },
+  { "q": "Which element has the highest density?", "options": ["Platinum", "Gold", "Iridium", "Osmium"], "ans": 3 },
+  { "q": "Who discovered the 'Uncertainty Principle'?", "options": ["Niels Bohr", "Werner Heisenberg", "Erwin Schrödinger", "Max Born"], "ans": 1 },
+  { "q": "What is the chemical formula for Urea?", "options": ["NH2CONH2", "NH4Cl", "NaNO3", "CH3OH"], "ans": 0 },
+  { "q": "Which country has the highest number of lakes?", "options": ["USA", "Russia", "Canada", "Finland"], "ans": 2 },
+  { "q": "What is the value of the Hubble Constant (approx)?", "options": ["50 km/s/Mpc", "70 km/s/Mpc", "90 km/s/Mpc", "110 km/s/Mpc"], "ans": 1 },
+  { "q": "Which part of the brain controls complex voluntary movements?", "options": ["Medulla", "Cerebellum", "Basal Ganglia", "Hypothalamus"], "ans": 2 },
+  { "q": "What is the derivative of cot(x)?", "options": ["sec²x", "csc²x", "-csc²x", "-sec²x"], "ans": 2 },
+  { "q": "Which gas is used in the 'Cryogenic' engines of rockets?", "options": ["Liquid Nitrogen", "Liquid Oxygen/Hydrogen", "Methane", "Argon"], "ans": 1 },
+  { "q": "What is the chemical name for Vitamin B9?", "options": ["Folic Acid", "Biotin", "Niacin", "Riboflavin"], "ans": 0 },
+  { "q": "Which ocean contains the 'Bermuda Triangle'?", "options": ["Pacific", "Indian", "Atlantic", "Arctic"], "ans": 2 },
+  { "q": "What is the value of 1 Atomic Mass Unit (amu) in kg?", "options": ["1.66 × 10⁻²⁷ kg", "9.11 × 10⁻³¹ kg", "1.67 × 10⁻²⁴ kg", "6.02 × 10⁻²³ kg"], "ans": 0 },
+  { "q": "In geometry, what is the 'Orthocenter'?", "options": ["Meeting point of medians", "Meeting point of altitudes", "Meeting point of angle bisectors", "Meeting point of perpendicular bisectors"], "ans": 1 },
+  { "q": "Who is the author of 'Godel, Escher, Bach'?", "options": ["Douglas Hofstadter", "Richard Dawkins", "Carl Sagan", "Stephen Jay Gould"], "ans": 0 },
+  { "q": "What is the bond angle in a Methane molecule?", "options": ["90°", "104.5°", "109.5°", "120°"], "ans": 2 },
+  { "q": "Which metal is the most ductile?", "options": ["Silver", "Copper", "Gold", "Platinum"], "ans": 2 },
+  { "q": "What is the value of 'G' (Universal Gravitational Constant)?", "options": ["6.67 × 10⁻¹¹ N m²/kg²", "9.8 m/s²", "6.02 × 10²³", "3 × 10⁸"], "ans": 0 },
+  { "q": "Who discovered the 'Law of Octaves' for elements?", "options": ["Mendeleev", "Newlands", "Dobereiner", "Moseley"], "ans": 1 },
+  { "q": "What is the pH of a 1.0 M NaOH solution?", "options": ["0", "7", "13", "14"], "ans": 3 },
+  { "q": "Which is the tallest waterfall in the world?", "options": ["Niagara Falls", "Victoria Falls", "Angel Falls", "Iguazu Falls"], "ans": 2 },
+  { "q": "What is the SI unit of 'Angular Momentum'?", "options": ["kg m/s", "kg m²/s", "Joule-second", "Newton-meter"], "ans": 1 },
+  { "q": "Which isotope is used in carbon dating?", "options": ["C-12", "C-13", "C-14", "C-16"], "ans": 2 },
+  { "q": "What is the value of ln(1)?", "options": ["0", "1", "e", "Infinite"], "ans": 0 },
+  { "q": "Who is known as the 'Father of Local Self-Government' in India?", "options": ["Lord Mayo", "Lord Ripon", "Lord Curzon", "Lord Dalhousie"], "ans": 1 },
+  { "q": "What is the chemical name of Vitamin B2?", "options": ["Thiamine", "Riboflavin", "Niacin", "Biotin"], "ans": 1 },
+  { "q": "Which subatomic particle carries the 'Strong Nuclear Force'?", "options": ["Photon", "Gluon", "W Boson", "Graviton"], "ans": 1 },
+  { "q": "What is the percentage of salt in the average ocean?", "options": ["1.5%", "2.5%", "3.5%", "4.5%"], "ans": 2 },
+  { "q": "What is the area of an ellipse with semi-major axis 'a' and semi-minor axis 'b'?", "options": ["πab", "2πab", "πr²", "4/3 πab"], "ans": 0 },
+  { "q": "Which element is named after the 'Father of Nuclear Physics'?", "options": ["Einsteinium", "Rutherfordium", "Mendelevium", "Fermium"], "ans": 1 },
+  { "q": "What is the chemical formula for 'Phosgene' gas?", "options": ["COCl2", "CCl4", "CH3Cl", "PCl3"], "ans": 0 },
+  { "q": "Who discovered 'Heavy Water'?", "options": ["Harold Urey", "Gilbert Lewis", "Marie Curie", "John Dalton"], "ans": 0 },
+  { "q": "What is the sum of the angles in a 'Spherical Triangle'?", "options": ["180°", "Less than 180°", "Greater than 180°", "360°"], "ans": 2 },
+  { "q": "Which organ in the human body is responsible for regulating blood sugar?", "options": ["Liver", "Kidney", "Pancreas", "Spleen"], "ans": 2 },
+  { "q": "What is the SI unit of 'Illuminance'?", "options": ["Lumen", "Candela", "Lux", "Watt"], "ans": 2 },
+  { "q": "Which planet has the largest mountain in the solar system?", "options": ["Earth", "Mars", "Venus", "Saturn"], "ans": 1 },
+  { "q": "What is the value of the 'Boltzmann Constant'?", "options": ["1.38 × 10⁻²³ J/K", "8.31 J/mol K", "6.62 × 10⁻³⁴ Js", "1.6 × 10⁻¹⁹ C"], "ans": 0 },
+  { "q": "Who won the first Nobel Prize in Chemistry?", "options": ["Jacobus van 't Hoff", "Emil Fischer", "Svante Arrhenius", "Ernest Rutherford"], "ans": 0 },
+  { "q": "What is the chemical symbol for Dubnium?", "options": ["Db", "Du", "Dn", "Dm"], "ans": 0 },
+  { "q": "Which city is known as the 'City of Palaces' in India?", "options": ["Jaipur", "Kolkata", "Mysuru", "Udaipur"], "ans": 1 }
+]
+    };
+
+    let currentLvl = 1;
+    let score = 0;
+    let qPool = [];
+    let qIdx = 0;
+    let timer;
+    let student = {};
+
+    function initGame() {
+        student = { name: document.getElementById('stuName').value, code: document.getElementById('stuCode').value, phone: document.getElementById('stuPhone').value };
+        if(!student.name || !student.phone) return alert("MISSING DATA: Session cannot be initialized.");
+        document.getElementById('screen-reg').classList.add('hidden');
+        document.getElementById('screen-quiz').classList.remove('hidden');
+        loadLevel(1);
+    }
+
+    function loadLevel(lvl) {
+        currentLvl = lvl;
+        document.getElementById('ui-lvl').innerText = lvl;
+        
+        // Update Theme
+        const themeColor = themes[lvl] || themes[lvl-1] || "#00f2ff";
+        document.documentElement.style.setProperty('--accent', themeColor);
+        
+        // Pick 5 random questions for this level
+        let fullSet = masterDatabase[lvl] || masterDatabase[1]; 
+        qPool = fullSet.sort(() => 0.5 - Math.random()).slice(0, 5);
+        qIdx = 0;
+        showQuestion();
+    }
+
+    function showQuestion() {
+        if(qIdx >= qPool.length) {
+            currentLvl < 10 ? loadLevel(currentLvl + 1) : finishGame("CHAMPION ACHIEVED");
+            return;
+        }
+        const data = qPool[qIdx];
+        document.getElementById('question-text').innerText = data.q;
+        const box = document.getElementById('options-box');
+        box.innerHTML = '';
+        data.options.forEach((o, i) => {
+            const b = document.createElement('button');
+            b.className = 'opt'; b.innerText = o;
+            b.onclick = () => checkAns(i);
+            box.appendChild(b);
+        });
+        startTimer();
+    }
+
+    function startTimer() {
+        clearInterval(timer);
+        let timeLeft = 100;
+        const bar = document.getElementById('timer-bar');
+        const box = document.getElementById('game-box');
+        
+        // TIME PRESSURE LOGIC: Level 1 = 15s | Level 10 = 6s
+        let totalTime = 16 - currentLvl;
+        if(totalTime < 6) totalTime = 6;
+        let step = (totalTime * 1000) / 100;
+
+        timer = setInterval(() => {
+            timeLeft--;
+            bar.style.width = timeLeft + "%";
+
+            // HALF-TIME SHAKE
+            if(timeLeft === 50) box.classList.add('panic-shake');
+            
+            // CRITICAL PULSE
+            if(timeLeft === 25) {
+                box.classList.add('critical-pulse');
+                bar.style.background = "#ff0000";
+            }
+
+            if(timeLeft <= 0) {
+                clearInterval(timer);
+                finishGame("TIME EXPIRED");
+            }
+        }, step);
+    }
+
+    function checkAns(i) {
+        document.getElementById('game-box').classList.remove('panic-shake', 'critical-pulse');
+        if(i === qPool[qIdx].ans) {
+            score += (10 * currentLvl);
+            document.getElementById('ui-score').innerText = score;
+            qIdx++;
+            showQuestion();
+        } else {
+            finishGame("LOGIC FAILURE");
+        }
+    }
+
+    function finishGame(status) {
+        clearInterval(timer);
+        document.getElementById('screen-quiz').classList.add('hidden');
+        document.getElementById('screen-res').classList.remove('hidden');
+        document.getElementById('res-status').innerText = status;
+        document.getElementById('res-score').innerText = score;
+
+        if(dbActive) {
+            db.ref('leaderboard/' + student.phone).set({
+                name: student.name, code: student.code, score: score, level: currentLvl, timestamp: new Date().toLocaleString()
+            });
+        }
+    }
+</script>
+</body>
+</html>
